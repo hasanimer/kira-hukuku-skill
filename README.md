@@ -262,6 +262,9 @@ python scripts/pool.py quote KARAR_KIMLIGI "Pasaj" --ignore-space
 #  skill klasörüne yazmayın, işlem bitince .b64 dosyasını silin)
 python SKILL_KLASORU/scripts/udf.py kaydet yanit.b64 --sha256 YANITTAKI_SHA256 --cikti kira-tespit-dava.udf
 
+# Paylaşılan bir UDF dilekçeyi metne çevirin ve boş alanları görün
+python SKILL_KLASORU/scripts/udf.py oku dilekce.udf --json
+
 # Paketin bütünlüğünü kontrol edin
 python scripts/validate.py
 ```
@@ -289,7 +292,7 @@ kira-tespit-asistani/
 │   ├── triage.py        İsteğe bağlı TypeSafe yönlendirmesi ve aday sıralama
 │   ├── quality.py       Sınama seti, karar kartları ve insan değerlendirmesi puanlama
 │   ├── decision_qa.py   Kararlardan hazırlanmış soru–yanıt seti
-│   ├── udf.py           Legaluga'nın imzasız UDF taslağını SHA-256 ve zip denetimiyle kaydetme
+│   ├── udf.py           Legaluga'nın imzasız UDF taslağını SHA-256 ve zip denetimiyle kaydetme; paylaşılan UDF'yi metne çevirme
 │   └── validate.py      Paket bütünlüğü ve komut kontrolleri
 ├── evals/               Sınama dosyaları (cases.json), tetiklenme sorguları (trigger-cases.json) ve karar soru–yanıtları (decision-qa.json)
 ├── tests/               Birim testleri (python -m unittest discover -s tests -v)
