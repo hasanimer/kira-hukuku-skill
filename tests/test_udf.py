@@ -2,6 +2,7 @@ import base64
 import hashlib
 import io
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -15,12 +16,19 @@ from udf import UdfError, check, read  # noqa: E402
 
 
 def udf_bytes(content='<template><content><![CDATA[KURGU SINAMA METNİ]]></content></template>',
-              name='content.xml'):
+              name='content.xml', method=zipfile.ZIP_DEFLATED):
     # Kurgu içerik; gerçek dilekçe veya Legaluga yanıtı değildir.
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(buffer, 'w', method) as archive:
         archive.writestr(name, content.encode('utf-8'))
     return buffer.getvalue()
+
+
+def shifted_directory(data):
+    """Merkezi dizin ofsetini bozar; zipfile düz ValueError fırlatır."""
+    end = data.rindex(b'PK\x05\x06') + 16
+    offset = struct.unpack('<I', data[end:end + 4])[0] + 0x100000
+    return data[:end] + struct.pack('<I', offset) + data[end + 4:]
 
 
 def encoded(data):
@@ -87,6 +95,31 @@ class UdfReadTests(unittest.TestCase):
         result = read(udf_bytes(TEMPLATE.replace('length="17"', 'length="999"')))
         self.assertIn('dışına', ' '.join(result['uyarilar']))
 
+    def test_unsupported_compression_and_broken_directory_are_rejected(self):
+        for label, data in (('bzip2', udf_bytes(TEMPLATE, method=zipfile.ZIP_BZIP2)),
+                            ('lzma', udf_bytes(TEMPLATE, method=zipfile.ZIP_LZMA)),
+                            ('directory', shifted_directory(udf_bytes(TEMPLATE)))):
+            with self.subTest(label):
+                with self.assertRaises(UdfError):
+                    read(data)
+        self.assertEqual(read(udf_bytes(TEMPLATE, method=zipfile.ZIP_STORED))['paragraf'], 2)
+
+    def test_bad_spans_warn_and_table_paragraphs_count(self):
+        for value in ('1.5', '', '-100'):
+            with self.subTest(value):
+                result = read(udf_bytes(TEMPLATE.replace('startOffset="1"', f'startOffset="{value}"')))
+                self.assertIn('dışına', ' '.join(result['uyarilar']))
+        nested = TEMPLATE.replace('<paragraph><content bold', '<table><row><cell><paragraph><content bold')
+        nested = nested.replace('</paragraph></elements>', '</paragraph></cell></row></table></elements>')
+        self.assertEqual(read(udf_bytes(nested))['paragraf'], 2)
+        self.assertIn('dışına', ' '.join(read(udf_bytes(
+            nested.replace('length="17"', 'length="999"')))['uyarilar']))
+
+    def test_dotted_runs_and_ellipsis_count_once(self):
+        text = 'Davacı: .................... tarih …/…/2024 not……'
+        result = read(udf_bytes(f'<template><content><![CDATA[{text}]]></content></template>'))
+        self.assertEqual(result['bos_alan']['uc_nokta'], 4)
+
 
 class UdfCliTests(unittest.TestCase):
     def run_cli(self, *args, stdin=None):
@@ -133,6 +166,11 @@ class UdfCliTests(unittest.TestCase):
             other = Path(directory) / 'duz.udf'
             other.write_bytes(b'duz metin')
             self.assertEqual(run(str(other)).returncode, 2)
+            broken = Path(directory) / 'bozuk.udf'
+            broken.write_bytes(shifted_directory(udf_bytes(TEMPLATE)))
+            failed = run(str(broken), '--json')
+            self.assertEqual(failed.returncode, 2, failed.stderr.decode('utf-8', 'replace'))
+            self.assertFalse(json.loads(failed.stdout.decode('utf-8'))['okundu'])
 
 
 if __name__ == '__main__':
